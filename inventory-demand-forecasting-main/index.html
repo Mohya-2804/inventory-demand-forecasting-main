@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynamic Demand Forecasting</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.7.0/chart.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --primary-hover: #1d4ed8;
+            --background-color: #f1f5f9;
+            --card-background: #ffffff;
+            --text-primary: #1e293b;
+            --text-secondary: #64748b;
+            --border-color: #e2e8f0;
+            --success-color: #22c55e;
+            --error-color: #ef4444;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background-color: var(--background-color);
+            color: var(--text-primary);
+            line-height: 1.5;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 2rem auto;
+            padding: 0 1rem;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 2rem;
+            padding: 2rem 0;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            color: var(--primary-color);
+            margin-bottom: 0.5rem;
+            font-weight: 700;
+        }
+
+        .header p {
+            color: var(--text-secondary);
+            font-size: 1.1rem;
+        }
+
+        .card {
+            background: var(--card-background);
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            padding: 2rem;
+            margin-bottom: 2rem;
+            transition: transform 0.2s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .form-group {
+            margin-bottom: 0.5rem;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            font-size: 0.95rem;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 2px solid var(--border-color);
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            transition: all 0.2s ease;
+            background-color: white;
+        }
+
+        input:focus, select:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        button {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            width: 100%;
+            max-width: 200px;
+            margin: 1rem auto;
+            display: block;
+        }
+
+        button:hover {
+            background-color: var(--primary-hover);
+            transform: translateY(-1px);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .error {
+            color: var(--error-color);
+            background-color: #fee2e2;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            margin: 1rem 0;
+            font-size: 0.95rem;
+            display: none;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .results {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.3s ease;
+        }
+
+        .results.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .chart-container {
+            margin: 2rem 0;
+            height: 400px;
+            position: relative;
+        }
+
+        .table-container {
+            overflow-x: auto;
+            margin-top: 2rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: white;
+            border-radius: 0.5rem;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            background-color: #f8fafc;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        tr:hover td {
+            background-color: #f8fafc;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .loading {
+            display: none;
+            justify-content: center;
+            align-items: center;
+            padding: 2rem;
+        }
+
+        .loading.active {
+            display: flex;
+        }
+
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--primary-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            padding: 1rem 1.5rem;
+            background-color: white;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            opacity: 0;
+            transform: translateY(100%);
+            transition: all 0.3s ease;
+        }
+
+        .toast.success {
+            background-color: var(--success-color);
+            color: white;
+        }
+
+        .toast.error {
+            background-color: var(--error-color);
+            color: white;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                margin: 1rem auto;
+            }
+
+            .header {
+                padding: 1rem 0;
+            }
+
+            .header h1 {
+                font-size: 2rem;
+            }
+
+            .card {
+                padding: 1.5rem;
+            }
+
+            .form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Dynamic Demand Forecasting</h1>
+            <p>Generate accurate forecasts with customizable parameters</p>
+        </div>
+
+        <div class="card">
+            <form id="forecastForm">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="forecastType">Forecast Type</label>
+                        <select id="forecastType" required>
+                            <option value="forecast">Forecast</option>
+                            <option value="prediction">Prediction</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="category">Sales Category</label>
+                        <select id="category" required>
+                            <option value="total">Overall</option>
+                            <option value="food">Food</option>
+                            <option value="household">Household</option>
+                            <option value="hobbies">Hobbies</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="startDate">Start Date</label>
+                        <input type="date" id="startDate" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="periods">Number of Periods</label>
+                        <input type="text" id="periods" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="frequency">Frequency</label>
+                        <select id="frequency" required>
+                            <option value="D">Daily</option>
+                            <option value="W">Weekly</option>
+                            <option value="M">Monthly</option>
+                            <option value="Y">Yearly</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="country">Holiday Country</label>
+                        <select id="country" required>
+                            <option value="US">United States</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="submit">Generate Analysis</button>
+            </form>
+        </div>
+
+        <div id="error" class="error hidden"></div>
+
+        <div id="loading" class="loading">
+            <div class="loading-spinner"></div>
+        </div>
+
+        <div id="results" class="results hidden">
+            <div class="card">
+                <div class="chart-container">
+                    <canvas id="forecastChart"></canvas>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2 id="resultsTitle">Results</h2>
+                <div class="table-container">
+                    <table id="forecastTable">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th id="forecastHeader">Forecast</th>
+                                <th>Lower Bound</th>
+                                <th>Upper Bound</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <script>
+        const form = document.getElementById('forecastForm');
+        const errorDiv = document.getElementById('error');
+        const resultsDiv = document.getElementById('results');
+        const loadingDiv = document.getElementById('loading');
+        const forecastChart = document.getElementById('forecastChart');
+        const forecastTable = document.getElementById('forecastTable').getElementsByTagName('tbody')[0];
+        const toast = document.getElementById('toast');
+        let chartInstance = null;
+
+        function showToast(message, type = 'success') {
+            toast.textContent = message;
+            toast.className = `toast ${type} show`;
+            setTimeout(() => {
+                toast.className = 'toast';
+            }, 3000);
+        }
+
+        function formatNumber(num) {
+            return new Intl.NumberFormat('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(num);
+        }
+
+        function formatDate(dateStr) {
+            return new Date(dateStr).toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric'
+            });
+        }
+
+        function wordToNumber(word) {
+            const numbers = {
+                'zero': 0, 'one': 1, 'two': 2, 'three': 3, 'four': 4,
+                'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10,
+                'eleven': 11, 'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15,
+                'sixteen': 16, 'seventeen': 17, 'eighteen': 18, 'nineteen': 19, 'twenty': 20,
+                'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60, 'seventy': 70, 'eighty': 80, 'ninety': 90,
+                'one hundred': 100, 'two hundred': 200, 'three hundred': 300
+            };
+            
+            word = word.toLowerCase().trim();
+            
+            if (!isNaN(word)) {
+                const num = parseInt(word, 10);
+                return num <= 365 ? num : null;
+            }
+            
+            if (numbers.hasOwnProperty(word)) {
+                return numbers[word];
+            }
+            
+            return null;
+        }
+
+        document.getElementById('startDate').valueAsDate = new Date();
+        
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            errorDiv.classList.add('hidden');
+            resultsDiv.classList.add('hidden');
+            loadingDiv.classList.add('active');
+
+            const forecastType = document.getElementById('forecastType').value;
+            const category = document.getElementById('category').value;
+            const startDate = document.getElementById('startDate').value;
+            const periodsInput = document.getElementById('periods').value;
+            const frequency = document.getElementById('frequency').value;
+            const country = document.getElementById('country').value;
+            const periods = wordToNumber(periodsInput);
+
+            const categoryDisplay = category.charAt(0).toUpperCase() + category.slice(1);
+            const typeDisplay = forecastType.charAt(0).toUpperCase() + forecastType.slice(1);
+            document.getElementById('resultsTitle').textContent = `${categoryDisplay} ${typeDisplay} Results`;
+            document.getElementById('forecastHeader').textContent = typeDisplay;
+
+    // Validate periods
+    if (periods === null || periods < 1 || periods > 365) {
+        errorDiv.classList.remove('hidden');
+        errorDiv.textContent = 'Please enter a valid number of periods between 1 and 365';
+        loadingDiv.classList.remove('active');
+        showToast('Invalid period value', 'error');
+        return;
+    }
+
+    // Check date limit for prediction type
+    if (forecastType === 'prediction') {
+        const inputDate = new Date(startDate);
+        const limitDate = new Date('2016-12-31');
+        if (inputDate > limitDate) {
+            errorDiv.classList.remove('hidden');
+            errorDiv.textContent = 'Prediction dates cannot exceed 2016';
+            loadingDiv.classList.remove('active');
+            showToast('Invalid date for prediction', 'error');
+            return;
+        }
+    }
+
+    const data = {
+        forecast_type: forecastType,
+        category: category,
+        start_date: startDate,
+        periods: periods,
+        frequency: frequency,
+        country: country
+    };
+
+    try {
+        const response = await fetch('http://127.0.0.1:8000/forecast', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(data)
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+
+        const result = await response.json();
+        
+        forecastTable.innerHTML = '';
+        
+        result.forecasts.forEach(row => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${formatDate(row.ds)}</td>
+                <td>${formatNumber(row.yhat)}</td>
+                <td>${formatNumber(row.yhat_lower)}</td>
+                <td>${formatNumber(row.yhat_upper)}</td>
+            `;
+            forecastTable.appendChild(tr);
+        });
+
+        const labels = result.forecasts.map(item => formatDate(item.ds));
+        const yhat = result.forecasts.map(item => item.yhat);
+        const yhatLower = result.forecasts.map(item => item.yhat_lower);
+        const yhatUpper = result.forecasts.map(item => item.yhat_upper);
+
+        if (chartInstance) {
+            chartInstance.destroy();
+        }
+
+        // const mainLineColor = forecastType === 'prediction' ? 'rgb(147, 51, 234)' : 'rgb(75, 192, 192)';
+        // const mainLineLabel = forecastType === 'prediction' ? 'Prediction' : 'Forecast';
+        const mainLineColor = forecastType === 'prediction' ? 'rgb(147, 51, 234)' : 'rgb(75, 192, 192)';
+        const mainLineLabel = `${categoryDisplay} ${typeDisplay}`;
+
+        chartInstance = new Chart(forecastChart, {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: mainLineLabel,
+                        data: yhat,
+                        borderColor: mainLineColor,
+                        backgroundColor: `${mainLineColor.slice(0, -1)}, 0.2)`,
+                        fill: true,
+                        tension: 0.4
+                    },
+                    {
+                        label: 'Lower Bound',
+                        data: yhatLower,
+                        borderColor: 'rgba(255, 99, 132, 1)',
+                        borderDash: [5, 5],
+                        fill: false,
+                        tension: 0.4
+                    },
+                    {
+                        label: 'Upper Bound',
+                        data: yhatUpper,
+                        borderColor: 'rgba(54, 162, 235, 1)',
+                        borderDash: [5, 5],
+                        fill: false,
+                        tension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: {
+                            padding: 20,
+                            font: {
+                                size: 12,
+                                weight: '500'
+                            }
+                        }
+                    },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                        backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                        titleColor: '#1e293b',
+                        bodyColor: '#1e293b',
+                        borderColor: '#e2e8f0',
+                        borderWidth: 1,
+                        padding: 10,
+                        boxPadding: 4,
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.dataset.label || '';
+                                if (label) {
+                                    label += ': ';
+                                }
+                                label += formatNumber(context.parsed.y);
+                                return label;
+                            }
+                        }
+                    }
+                },
+                interaction: {
+                    mode: 'nearest',
+                    axis: 'x',
+                    intersect: false
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: 'Date',
+                            color: '#64748b',
+                            font: {
+                                size: 12,
+                                weight: '500'
+                            }
+                        },
+                        grid: {
+                            display: false
+                        },
+                        ticks: {
+                            maxRotation: 45,
+                            minRotation: 45
+                        }
+                    },
+                    y: {
+                                title: {
+                                    display: true,
+                                    text: `${categoryDisplay} ${typeDisplay} Value`,
+                                    color: '#64748b',
+                                    font: {
+                                        size: 12,
+                                        weight: '500'
+                                    }
+                                },
+            
+                        grid: {
+                            color: 'rgba(226, 232, 240, 0.5)'
+                        },
+                        ticks: {
+                            callback: function(value) {
+                                return formatNumber(value);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        loadingDiv.classList.remove('active');
+        resultsDiv.classList.remove('hidden');
+        resultsDiv.classList.add('visible');
+        showToast(`${forecastType === 'prediction' ? 'Prediction' : 'Forecast'} generated successfully!`, 'success');
+
+    } catch (error) {
+        loadingDiv.classList.remove('active');
+        errorDiv.classList.remove('hidden');
+        errorDiv.textContent = `Error: ${error.message}`;
+        showToast(`Error generating ${forecastType}`, 'error');
+    }
+});
+    </script>
+</body>
+</html>
